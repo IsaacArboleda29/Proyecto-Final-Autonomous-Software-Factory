@@ -1,0 +1,98 @@
+{
+  "proyecto": "ticketsoporte-service",
+  "version": "0.0.1-SNAPSHOT",
+  "fecha": "2026-07-05",
+  "commit": "n/a (proyecto no versionado con git: 'fatal: not a git repository' al ejecutar git rev-parse)",
+  "tests": {
+    "comando": "./gradlew.bat test jacocoTestReport (JAVA_HOME=C:/Users/Isaac/.jdks/ms-25.0.3)",
+    "passed": 28,
+    "total": 28,
+    "coverage": 100.0,
+    "coverage_detalle": "LINE covered=209 missed=0 (100.0%); INSTRUCTION covered=926 missed=8 (99.14%) - los 8 missed de instruccion caen en una rama sin linea sin cubrir (branch missed=2 de 18)",
+    "coverage_fuente": "build/reports/jacoco/test/jacocoTestReport.xml (contador <report> raiz tras el ultimo </package>: LINE missed=0 covered=209; INSTRUCTION missed=8 covered=926; BRANCH missed=2 covered=16)",
+    "detalle_suites": "TicketsoporteServiceApplicationTests=1, DispatchEnRouteNotificationUseCaseTest=9, UpdateMessageTemplateUseCaseTest=2, LocalNotificationChannelAdapterTest=1, DispatchNotificationRepositoryIntegrationTest=4, MessageTemplateRepositoryIntegrationTest=2, RunCucumberTest(Cucumber, 9 escenarios)=9 -> total 28, 0 failures, 0 errors (build/test-results/test/*.xml)"
+  },
+  "security": {
+    "fuente": "Semgrep CLI 1.168.0 vía `uvx semgrep` (MCP semgrep no disponible en este entorno: no aparece en el tool set del agente ni hay servidor .mcp.json accesible; se ejecutó el mismo motor Semgrep directamente como sustituto equivalente) + grep manual de secretos + revision manual de autenticacion",
+    "critical": 0,
+    "high": 1,
+    "secrets": 0,
+    "hallazgos": [
+      {
+        "severidad": "high",
+        "regla": "manual-review (no es una regla Semgrep; Semgrep no tiene una regla generica para 'falta spring-boot-starter-security')",
+        "archivo": "build.gradle (sin spring-boot-starter-security) + src/main/java/.../infrastructure/web/DispatchNotificationController.java, MessageTemplateController.java",
+        "linea": "build.gradle:27-46 (dependencias); DispatchNotificationController.java:15-40; MessageTemplateController.java:17-55",
+        "nota": "El proyecto no declara spring-boot-starter-security ni ninguna SecurityFilterChain/@PreAuthorize. Los 4 endpoints REST (POST/GET dispatch-notifications, GET/POST/GET message-templates) quedan sin autenticacion ni autorizacion. La spec no exige explicitamente auth, pero es una practica de seguridad basica para un endpoint que permite a cualquiera editar la plantilla de mensajes al cliente o disparar notificaciones. Informativo segun el umbral del gate (solo bloquean critical y secrets), pero se recomienda triage."
+      }
+    ],
+    "detalle_scans": [
+      "uvx semgrep --config p/java src/main/java -> 60 reglas Java, 36 archivos, 0 findings",
+      "uvx semgrep --config p/security-audit --config p/owasp-top-ten src/main/java -> 94 reglas (86 Java + 8 multilenguaje), 36 archivos, 0 findings",
+      "grep -rInE '(password|secret|api[_-]?key|token)\\s*[=:]\\s*\\S' src/main -> sin coincidencias (0 secretos)"
+    ]
+  },
+  "spec": "specs/001-notificacion-en-camino/spec.md",
+  "criteria": [
+    {
+      "id": "FR-001",
+      "fuente": "spec.md · FR-001 (enviar mensaje al marcar voy en camino, canal WhatsApp/SMS)",
+      "status": "cumple",
+      "evidencia": "src/test/resources/features/en_route_notification.feature escenario 1 + EnRouteNotificationSteps.elClienteRecibeUnMensajePorElCanalConfigurado (linea 70-74) PASA; tambien DispatchEnRouteNotificationUseCaseTest.sendsMessageAndMarksJobEnRouteOnHappyPath (linea 66-78) PASA"
+    },
+    {
+      "id": "FR-002",
+      "fuente": "spec.md · FR-002 (mensaje incluye tecnico, ETA y negocio)",
+      "status": "cumple",
+      "evidencia": "EnRouteNotificationSteps.elMensajeIncluyeElNombreDelTecnicoLaHoraEstimadaDeLlegadaYElNombreDelNegocio (linea 76-82) verifica que el texto contiene TECHNICIAN_NAME, ESTIMATED_ARRIVAL y BUSINESS_NAME; escenario Cucumber PASA"
+    },
+    {
+      "id": "FR-003",
+      "fuente": "spec.md · FR-003 (idempotencia ventana 60s, doble toque)",
+      "status": "cumple",
+      "evidencia": "en_route_notification.feature escenario 'Doble toque en menos de 60 segundos no duplica el mensaje' + EnRouteNotificationSteps.elClienteRecibeUnUnicoMensaje PASA; ademas DispatchEnRouteNotificationUseCaseTest.doesNotResendWhenAnAttemptAlreadyExistsWithinTheSlidingWindow (linea 80-93) y .queriesARelativeSlidingWindowNotAFixedClockBucket (linea 95-109) verifican la ventana deslizante exacta de 60s, PASAN"
+    },
+    {
+      "id": "FR-004",
+      "fuente": "spec.md · FR-004 (plantilla versionada editable sin redeploy)",
+      "status": "cumple",
+      "evidencia": "message_template_management.feature escenario 'El PO edita el texto y el siguiente envio lo usa sin despliegue' PASA; UpdateMessageTemplateUseCaseTest.createsTheFirstVersionWhenNoHistoryExists e .incrementsTheVersionWithoutOverwritingHistory (linea 33-54) PASAN"
+    },
+    {
+      "id": "FR-005",
+      "fuente": "spec.md · FR-005 (historial de versiones con vigencia)",
+      "status": "cumple",
+      "evidencia": "message_template_management.feature escenario 'El historial de versiones permanece visible' PASA; MessageTemplateRepositoryIntegrationTest.keepsFullHistoryOrderedByVersionDescending (linea 46-54) PASA"
+    },
+    {
+      "id": "FR-006",
+      "fuente": "spec.md · FR-006 (usar version de plantilla vigente al momento del envio) — incluye edge case 'editar plantilla mientras un envio esta en curso'",
+      "status": "cumple",
+      "evidencia": "DispatchEnRouteNotificationUseCase.java linea 77 llama messageTemplateRepository.findActive(TEMPLATE_KEY, now) con el 'now' fijado al inicio del envio; MessageTemplateRepositoryIntegrationTest.resolvesTheHighestVersionThatIsAlreadyActive (linea 32-43) PASA y prueba explicitamente que una version futura (v3-future, vigente despues de 'now') NO se usa, solo la vigente en ese instante"
+    },
+    {
+      "id": "FR-007",
+      "fuente": "spec.md · FR-007 (sin telefono: omitir envio y registrar error visible)",
+      "status": "cumple",
+      "evidencia": "dispatch_error_visibility.feature escenario 'Falta el telefono del cliente' + DispatchErrorVisibilitySteps PASA; DispatchEnRouteNotificationUseCaseTest.skipsSendingWhenCustomerPhoneIsMissing (linea 126-140) PASA, verifica DispatchResult.SKIPPED_NO_PHONE y failureReason no vacio"
+    },
+    {
+      "id": "FR-008",
+      "fuente": "spec.md · FR-008 (rechazo del canal por causa distinta a telefono faltante: registrar error visible)",
+      "status": "cumple",
+      "evidencia": "DispatchEnRouteNotificationUseCaseTest.recordsFailedChannelWhenNotificationChannelPortThrows (linea 142-156) PASA: fuerza NotificationChannelException('proveedor no disponible') y verifica DispatchResult.FAILED_CHANNEL con failureReason correspondiente. No hay escenario Cucumber especifico para este caso, pero la prueba unitaria cubre la ruta completa incluyendo persistencia del resultado"
+    },
+    {
+      "id": "FR-009",
+      "fuente": "spec.md · FR-009 (rechazar voy-en-camino sobre trabajos en estado invalido)",
+      "status": "cumple",
+      "evidencia": "dispatch_error_visibility.feature escenario 'El trabajo no esta en un estado valido' (trabajo finalizado) PASA; DispatchEnRouteNotificationUseCaseTest.rejectsDispatchWhenJobIsNotScheduled (linea 111-124) PASA, verifica DispatchResult.REJECTED_INVALID_STATE y que no se envia mensaje"
+    },
+    {
+      "id": "EDGE-trabajo-inexistente",
+      "fuente": "spec.md · Edge Cases / coherencia con Key Entities (trabajo no encontrado; se deriva de FR-007/FR-009 y de Historia 3, cubierto por JobNotFoundException/DispatchNotificationNotFoundException)",
+      "status": "cumple",
+      "evidencia": "dispatch_error_visibility.feature escenarios 'Consultar el ultimo intento de un trabajo inexistente' y 'Disparar el evento para un trabajo inexistente' PASAN (404 via JobNotFoundException/DispatchNotificationNotFoundException); DispatchEnRouteNotificationUseCaseTest.throwsWhenTheJobDoesNotExist (linea 168-174) PASA"
+    }
+  ]
+}

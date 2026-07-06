@@ -1,0 +1,243 @@
+openapi: 3.0.3
+info:
+  title: Notificación de salida del técnico
+  description: >
+    Contrato de la historia US-03: disparo del evento "voy en camino" y
+    gestión de la plantilla de mensaje versionada usada para notificar al
+    cliente. Contrato-primero (Principio IV): este archivo es la fuente de
+    verdad para generación de código de servidor vía openapi-generator.
+  version: 1.0.0
+
+paths:
+  /api/jobs/{jobId}/dispatch-notifications:
+    post:
+      operationId: dispatchEnRouteNotification
+      tags: [DispatchNotifications]
+      summary: Dispara el evento "voy en camino" y notifica al cliente
+      description: >
+        Idempotente: si ya existe un envío disparado para el mismo trabajo en
+        los últimos 60 segundos, no se genera un envío duplicado (FR-003).
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DispatchEnRouteRequest'
+      responses:
+        '201':
+          description: Notificación enviada (o ya existía una vigente dentro de la ventana de idempotencia)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DispatchNotification'
+        '404':
+          description: Trabajo no encontrado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: >
+            El trabajo no está en un estado válido para el evento (FR-009),
+            o el envío no pudo realizarse (falta de teléfono, canal
+            rechazado) — se registra igualmente como error visible (FR-007, FR-008)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DispatchNotification'
+
+  /api/jobs/{jobId}/dispatch-notifications/latest:
+    get:
+      operationId: getLatestDispatchNotification
+      tags: [DispatchNotifications]
+      summary: Consulta el último intento de notificación de salida de un trabajo
+      description: >
+        Fuente para el panel de errores del gerente (US-06); expone el
+        resultado y la causa de fallo cuando aplica (FR-007, FR-008).
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Último intento registrado para el trabajo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DispatchNotification'
+        '404':
+          description: Trabajo no encontrado o sin intentos registrados
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/message-templates/{templateKey}:
+    get:
+      operationId: getActiveMessageTemplate
+      tags: [MessageTemplates]
+      summary: Obtiene la versión activa de la plantilla de mensaje
+      parameters:
+        - name: templateKey
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Versión activa de la plantilla
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageTemplateVersion'
+        '404':
+          description: Plantilla no encontrada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    put:
+      operationId: updateMessageTemplate
+      tags: [MessageTemplates]
+      summary: Crea una nueva versión activa de la plantilla (PO/gerente)
+      description: >
+        No sobrescribe versiones anteriores (FR-005): crea una nueva versión
+        que pasa a ser la vigente desde `activeFrom`.
+      parameters:
+        - name: templateKey
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateMessageTemplateRequest'
+      responses:
+        '201':
+          description: Nueva versión creada y activa
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageTemplateVersion'
+
+  /api/message-templates/{templateKey}/versions:
+    get:
+      operationId: listMessageTemplateVersions
+      tags: [MessageTemplates]
+      summary: Lista el historial de versiones de una plantilla (FR-005, SC-005)
+      parameters:
+        - name: templateKey
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Historial de versiones, ordenado de más reciente a más antigua
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/MessageTemplateVersion'
+
+components:
+  schemas:
+    DispatchEnRouteRequest:
+      type: object
+      required:
+        - technicianId
+        - estimatedArrivalTime
+      properties:
+        technicianId:
+          type: string
+          format: uuid
+        estimatedArrivalTime:
+          type: string
+          format: date-time
+          description: Hora estimada de llegada a comunicar al cliente
+
+    DispatchNotification:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        jobId:
+          type: string
+          format: uuid
+        technicianName:
+          type: string
+        estimatedArrivalTime:
+          type: string
+          format: date-time
+        channel:
+          type: string
+          enum: [WHATSAPP, SMS]
+        templateVersionId:
+          type: string
+          format: uuid
+        result:
+          type: string
+          enum: [SENT, SKIPPED_NO_PHONE, FAILED_CHANNEL, REJECTED_INVALID_STATE]
+        failureReason:
+          type: string
+          nullable: true
+        dispatchedAt:
+          type: string
+          format: date-time
+
+    MessageTemplateVersion:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        templateKey:
+          type: string
+        content:
+          type: string
+        version:
+          type: integer
+        activeFrom:
+          type: string
+          format: date-time
+        createdBy:
+          type: string
+
+    UpdateMessageTemplateRequest:
+      type: object
+      required:
+        - content
+        - createdBy
+      properties:
+        content:
+          type: string
+        createdBy:
+          type: string
+        activeFrom:
+          type: string
+          format: date-time
+          description: Por defecto, inmediatamente al guardar si se omite
+
+    ErrorResponse:
+      type: object
+      properties:
+        message:
+          type: string
+        details:
+          type: string
+          nullable: true
